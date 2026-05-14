@@ -1,0 +1,25 @@
+[build-system]
+requires = ["setuptools>=61.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "wigner_sampler"
+version = "0.1.0"
+description = "A Wigner sampling tool for FSSH trajectories in ABACUS"
+readme = "README.md"
+requires-python = ">=3.7"
+dependencies = [
+    "numpy",
+    "scipy",
+    "ase",
+]
+authors = [
+    {name = "ABACUS Developer"}
+]
+
+[project.scripts]
+wigner-sampler = "wigner_sampler.main:main"
+
+[tool.setuptools.packages.find]
+where = ["."]
+include = ["wigner_sampler*"]
