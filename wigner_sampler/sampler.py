@@ -10,27 +10,46 @@ C_LIGHT = constants.c
 K_B = constants.k                
 
 class WignerSampler:
-    """Core sampler supporting zero/finite temperature and correlated/uncorrelated modes."""
+    """Sample a nonlinear molecule from mass-weighted abacus-fd eigenvectors.
+
+    The complete 3N mode set is required. The six lowest signed frequencies
+    are excluded as rigid motions; the remaining frequencies must be positive.
+    """
     def __init__(self, atoms, frequencies, modes, temperature=0.0):
         self.atoms = atoms
         self.masses = atoms.get_masses()
         self.eq_coords = atoms.get_positions() 
-        self.frequencies = frequencies
+        self.frequencies = np.asarray(frequencies, dtype=float)
         self.temperature = temperature
-        
-        # Internal orthonormalization
-        self.modes = []
-        m_factors = np.sqrt(self.masses[:, None] * AMU)
-        for k in range(len(modes)):
-            e_k = modes[k] * m_factors
-            norm = np.linalg.norm(e_k)
-            if norm > 1e-30:
-                e_k /= norm
-            self.modes.append(e_k)
-        self.modes = np.array(self.modes)
-        
-        self.omegas = 2 * np.pi * C_LIGHT * (frequencies * 100.0)
-        self.valid_idx = [i for i, f in enumerate(frequencies) if f > 50.0]
+
+        nmodes = 3 * len(atoms)
+        if self.frequencies.shape != (nmodes,) or nmodes <= 6:
+            raise ValueError("Provide all 3N modes of a nonlinear molecule (3N > 6).")
+        if not np.isfinite(self.frequencies).all():
+            raise ValueError("Frequencies must be finite.")
+
+        # Keep original mode indices so sorting cannot detach an eigenvector
+        # from its frequency. No fixed frequency cutoff is applied.
+        order = np.argsort(self.frequencies, kind='stable')
+        self.excluded_idx = order[:6].tolist()
+        self.valid_idx = order[6:].tolist()
+        if np.any(self.frequencies[self.valid_idx] <= 0):
+            raise ValueError("Non-positive vibrational frequency remains after excluding the six lowest modes.")
+
+        # abacus-fd already diagonalizes the mass-weighted dynamical matrix.
+        # Normalize without multiplying by sqrt(mass) a second time; generate()
+        # applies the inverse mass weighting once to coordinates and velocities.
+        self.modes = np.array(modes, dtype=float, copy=True)
+        if self.modes.shape != (nmodes, len(atoms), 3):
+            raise ValueError("Modes must have shape (3N, N, 3).")
+        if not np.isfinite(self.modes).all():
+            raise ValueError("Mode eigenvectors must be finite.")
+        norms = np.linalg.norm(self.modes.reshape(nmodes, -1), axis=1)
+        if np.any(norms == 0):
+            raise ValueError("Mode eigenvectors must be nonzero.")
+        self.modes /= norms[:, None, None]
+
+        self.omegas = 2 * np.pi * C_LIGHT * (self.frequencies * 100.0)
         
     def generate(self, mode='uncorrelated'):
         """Generates a new sampled Atoms object."""

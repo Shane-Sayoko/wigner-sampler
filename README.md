@@ -2,6 +2,27 @@
 
 A Python package to generate initial conditions (coordinates and velocities) for FSSH (Fewest Switches Surface Hopping) trajectories using Wigner sampling based on ABACUS vibration analysis.
 
+## Normal-mode convention
+
+Provide the complete **3N modes of a nonlinear molecule** from `abacus-fd`.
+The sampler sorts the signed frequencies and excludes the **six lowest** as
+the translational/rotational modes. It samples the remaining `3N - 6` modes,
+including positive frequencies below 50 cm⁻¹. Original mode/frequency pairs
+are retained when the input is unsorted. Any non-positive frequency remaining
+after the six exclusions is rejected; imaginary frequencies are never converted
+to their absolute values.
+
+This rule assumes that the rigid motions are the six lowest modes. Inspect
+the frequency spectrum and mode character before sampling; sorting alone does
+not establish that a geometry is a minimum. Linear molecules require a different
+rigid-mode count and are outside this fixed-six rule.
+
+`abacus-fd` supplies eigenvectors of its **mass-weighted dynamical matrix**.
+These vectors are normalized without an additional multiplication by
+`sqrt(mass)`. Inverse mass weighting is applied once when converting sampled
+normal coordinates and momenta into atomic displacements and velocities.
+Do not supply Cartesian (already inverse-mass-weighted) eigenvectors.
+
 ## Installation
 
 You can install this package locally using pip:
@@ -43,4 +64,12 @@ generate_trajectories(
     temp=0.0,
     mode='uncorrelated'
 )
+```
+
+## Tests
+
+With the package dependencies installed, run:
+
+```bash
+python -m unittest discover -s tests -v
 ```
