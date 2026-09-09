@@ -23,6 +23,11 @@ These vectors are normalized without an additional multiplication by
 normal coordinates and momenta into atomic displacements and velocities.
 Do not supply Cartesian (already inverse-mass-weighted) eigenvectors.
 
+Native STRU output retains the velocity of each corresponding atom, including
+when ASE groups multiple species. The generator restores these fields to avoid
+ASE versions that incorrectly restart the velocity index for each species.
+The existing STRU velocity-unit conversion is unchanged.
+
 ## Installation
 
 You can install this package locally using pip:

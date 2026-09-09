@@ -1,5 +1,6 @@
 import os
 import shutil
+from pathlib import Path
 import numpy as np
 from ase.io import read, write
 from .reader import AbacusVibReader
@@ -10,6 +11,54 @@ try:
     from ase.io.abacus import UNIT_V
 except ImportError:
     UNIT_V = 222.718
+
+
+def _restore_per_atom_velocities(path, atoms):
+    """Restore velocity fields using the atom indices within each species.
+
+    Some ASE ABACUS writers restart the velocity index at zero for each
+    species. Keep ASE's native structure output, but fill the velocity fields
+    from the matching atoms. ``atoms`` must already carry native STRU velocity
+    units, as passed to the ASE writer.
+    """
+    path = Path(path)
+    lines = path.read_text().splitlines(keepends=True)
+    header = next(i for i, line in enumerate(lines) if line.strip() == 'ATOMIC_POSITIONS')
+    cursor = header + 1
+
+    def next_data_line():
+        nonlocal cursor
+        while cursor < len(lines):
+            index = cursor
+            cursor += 1
+            if lines[index].strip() and not lines[index].lstrip().startswith('#'):
+                return index
+        raise ValueError('Incomplete ATOMIC_POSITIONS in generated STRU.')
+
+    next_data_line()  # Retain ASE's coordinate-system declaration.
+    symbols = np.asarray(atoms.get_chemical_symbols())
+    velocities = atoms.get_velocities()
+    written = set()
+    while len(written) < len(atoms):
+        species = lines[next_data_line()].strip()
+        indices = np.flatnonzero(symbols == species).tolist()
+        next_data_line()  # Species magnetization.
+        count = int(lines[next_data_line()].strip())
+        if not indices or count != len(indices) or written.intersection(indices):
+            raise ValueError('Unexpected species or atom count in generated STRU.')
+        for atom_index in indices:
+            line_index = next_data_line()
+            fields = lines[line_index].split()
+            velocity_index = fields.index('v')
+            if len(fields) < velocity_index + 4:
+                raise ValueError('Incomplete velocity field in generated STRU.')
+            fields[velocity_index + 1:velocity_index + 4] = [
+                format(value, '.17g') for value in velocities[atom_index]
+            ]
+            lines[line_index] = ' '.join(fields) + '\n'
+        written.update(indices)
+    path.write_text(''.join(lines))
+
 
 def generate_trajectories(
     input_dir=".",
@@ -73,6 +122,7 @@ def generate_trajectories(
         write_atoms = sample_atoms.copy()
         write_atoms.set_velocities(sample_atoms.get_velocities() / UNIT_V)
         write(stru_path, write_atoms, format='abacus', pp=pp, basis=basis, init_vel=True)
+        _restore_per_atom_velocities(stru_path, write_atoms)
 
         # B. Copy INPUT
         shutil.copy(input_template, os.path.join(traj_dir, "INPUT"))
